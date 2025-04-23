@@ -21,7 +21,13 @@
 //#define SIGNAL_UPDATE_INTERVAL      10
 #define SIGNAL_UPDATE_INTERVAL      500
 
-
+static void app_log(const char *msg) {
+    FILE *f = fopen("/tmp/mcpha.log", "a");
+    if (f) {
+        fprintf(f, "%s\n", msg);
+        fclose(f);
+    }
+}
 
 const char *rp_app_desc(void)
 {
@@ -62,12 +68,10 @@ int status[2];
 int timer_status[2];
 int timer_config[2];
 
+
 int rp_app_init(void)
 {
-
-
-
-    fprintf(stderr, "Loading Multi Channel Analyser\n");
+    app_log("rp_app_init: enter");
 
     status[0] = 0;
     status[1] = 0;
@@ -76,50 +80,38 @@ int rp_app_init(void)
     timer_config[0] = 0;
     timer_config[1] = 0;
 
-
-    // TODO: Find a way to not reset everything in some cases
     int do_reset = 1;
 
     if (do_reset) {
 
+      app_log("rp_app_init: before rpApp_Init");
 
+//      if (rpApp_Init() != RP_OK)
+//      {
+//         app_log("rp_app_init: rpApp_Init failed");
+//          return EXIT_FAILURE;
+//      }
 
-      int exit_code1 = system("cat /opt/redpitaya/fpga/fpga_0.94.bit > /dev/xdevcfg");
+      app_log("rp_app_init: skipping rpApp_Init ok");
 
-      // Turns out we don't want to initialize the API!
-      // This sets up a bunch of FPGA stuff like oscilooscope,
-      // but we're using a custom FPGA image so avoid this.
-      // Initialization of API
-      if (rpApp_Init() != RP_OK) 
-      {
-          fprintf(stderr, "Red Pitaya API init failed!\n");
-          return EXIT_FAILURE;
-      }
-      else fprintf(stderr, "Red Pitaya API init success!\n");
-
-
+      app_log("rp_app_init: before custom fpga load");
       int exit_code = system("cat /opt/redpitaya/www/apps/multichannelanalyser/mcpha.bit > /dev/xdevcfg");
-
-      fprintf(stderr, "Loaded MCA FPGA image? %d\n", exit_code);
-      
       if (exit_code != 0)
       {
-          perror("Could not load custom FPGA image.");
+          app_log("rp_app_init: custom fpga load failed");
           return 1;
       }
 
+      app_log("rp_app_init: custom fpga load ok");
 
-
-
-      // Open /dev/mem so we can memmap for FPGA stuff
       if ((fd = open("/dev/mem", O_RDWR)) < 0)
       {
-          perror("Could not open /dev/mem");
+          app_log("rp_app_init: open /dev/mem failed");
           return 1;
       }
 
-      // I beleive that the pagesize is 32 bytes?
-      // These are all pointers / arrays into certain regions of RAM used to communicate with the FPGA
+      app_log("rp_app_init: /dev/mem opened");
+
       slcr       = (uint32_t*) mmap(NULL,      sysconf(_SC_PAGESIZE), PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0xF8000000);
       axi_hp0    = (uint32_t*) mmap(NULL,      sysconf(_SC_PAGESIZE), PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0xF8008000);
       trg        = (uint32_t*) mmap(NULL,      sysconf(_SC_PAGESIZE), PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0x40002000);
@@ -131,47 +123,24 @@ int rp_app_init(void)
       ram        = (char*)     mmap(NULL, 8192*sysconf(_SC_PAGESIZE), PROT_READ|PROT_WRITE, MAP_SHARED, fd, 0x1E000000);
       buf        = (char*)     mmap(NULL, 8192*sysconf(_SC_PAGESIZE), PROT_READ|PROT_WRITE, MAP_SHARED|MAP_ANONYMOUS, -1, 0);
 
-      /* Fill rst with pointers into cfg */
-      rst[0] = &(cfg[0]);
-      rst[1] = &(cfg[1]);
-      rst[2] = &(cfg[2]);
-      rst[3] = &(cfg[3]);
+      if (slcr == (uint32_t*)MAP_FAILED) { app_log("mmap slcr failed"); return 1; }
+      if (axi_hp0 == (uint32_t*)MAP_FAILED) { app_log("mmap axi_hp0 failed"); return 1; }
+      if (trg == (uint32_t*)MAP_FAILED) { app_log("mmap trg failed"); return 1; }
+      if (sts == (uint8_t*)MAP_FAILED) { app_log("mmap sts failed"); return 1; }
+      if (cfg == (uint8_t*)MAP_FAILED) { app_log("mmap cfg failed"); return 1; }
+      if (hst0 == MAP_FAILED) { app_log("mmap hst0 failed"); return 1; }
+      if (hst1 == MAP_FAILED) { app_log("mmap hst1 failed"); return 1; }
+      if (gen == (uint8_t*)MAP_FAILED) { app_log("mmap gen failed"); return 1; }
+      if (ram == MAP_FAILED) { app_log("mmap ram failed"); return 1; }
+      if (buf == MAP_FAILED) { app_log("mmap buf failed"); return 1; }
 
-      /* Set FPGA clock to 143 MHz and HP0 bus width to 64 bits, somehow */
-      /* FPGA clock is set to 143MHz so that it's faster than ADC clock and wont miss data */
-      slcr[2] = 0xDF0D;
-      slcr[92] = (slcr[92] & ~0x03F03F30) | 0x00100700;
-      slcr[144] = 0;
-      axi_hp0[0] &= ~1; // Turning off last bit?
-      axi_hp0[5] &= ~1; // Turning off last bit?
-      
-      /* set sample rate */
-      *(uint16_t *)(cfg + 4) = 125; // 125MHz sample rate from ADC
-      
-      /* set trigger channel */
-      trg[16] = 0;
-      trg[0] = 2;
-      
-      /* reset timers and histograms */
-      *rst[0] &= ~3;
-      *rst[0] |= 3;
-      *rst[1] &= ~3;
-      *rst[1] |= 3;
-      
-      /* reset oscilloscope */
-      *rst[2] &= ~3;
-      *rst[2] |= 3;
-      
-      /* reset generator */
-      *rst[3] &= ~128;
-      *rst[3] |= 128;
+      app_log("rp_app_init: all mmaps ok");
     }
 
-
-    //Set signal update interval
     CDataManager::GetInstance()->SetSignalInterval(SIGNAL_UPDATE_INTERVAL);
     CDataManager::GetInstance()->SetParamInterval(SIGNAL_UPDATE_INTERVAL);
 
+    app_log("rp_app_init: success");
     return 0;
 }
 
@@ -622,3 +591,9 @@ void OnNewParams(void)
 void OnNewSignals(void){}
 
 void PostUpdateSignals(void){}
+
+void UpdateBinarySignals(void){
+	UpdateSignals();
+}
+
+void PostUpdateBinarySignals(void){}
