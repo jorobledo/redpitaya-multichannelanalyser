@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>ROI Feature Test</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="vendor/highcharts.js"></script>
+    <script src="vendor/highcharts-more.js"></script>
+    <script src="vendor/jquery-2.1.3.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            border-bottom: 2px solid #4285f4;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #555;
+            margin-top: 30px;
+        }
+        #chartContainer {
+            width: 100%;
+            height: 500px;
+            margin: 20px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .roi-controls {
+            background: #f9f9f9;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+            border-left: 4px solid #4285f4;
+        }
+        .roi-input-group {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .roi-input-group label {
+            font-weight: bold;
+            min-width: 80px;
+        }
+        .roi-input-group input {
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            width: 100px;
+        }
+        .roi-input-group button {
+            padding: 8px 16px;
+            background: #4285f4;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.3s;
+        }
+        .roi-input-group button:hover {
+            background: #357ae8;
+        }
+        .roi-input-group button:active {
+            transform: scale(0.98);
+        }
+        .stats-box {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+        .stat-item {
+            background: #f0f4ff;
+            padding: 15px;
+            border-radius: 4px;
+            border-left: 4px solid #4285f4;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: #666;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+        .stat-value {
+            font-size: 24px;
+            color: #4285f4;
+            font-weight: bold;
+            margin-top: 5px;
+        }
+        .info-box {
+            background: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+        }
+        .info-box h3 {
+            margin-top: 0;
+            color: #1976d2;
+        }
+        .info-box ul {
+            margin: 10px 0;
+            padding-left: 20px;
+        }
+        .info-box li {
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📊 ROI (Region of Interest) Feature Test</h1>
+        
+        <div class="info-box">
+            <h3>About This Test</h3>
+            <p>This page tests the ROI feature UI with mock spectral data. The ROI feature allows you to define a specific energy range for analysis.</p>
+            <ul>
+                <li><strong>Set ROI:</strong> Enter start and end bin numbers, then click "SET ROI" to highlight the region on the chart</li>
+                <li><strong>Clear ROI:</strong> Click "CLEAR ROI" to remove the selection</li>
+                <li>The statistics below update based on the selected ROI</li>
+                <li>Try dragging on the chart to zoom and test interaction</li>
+            </ul>
+        </div>
+
+        <div id="chartContainer"></div>
+
+        <div class="stats-box">
+            <div class="stat-item">
+                <div class="stat-label">ROI Counts</div>
+                <div class="stat-value" id="roi-counts">0</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">Total Counts</div>
+                <div class="stat-value" id="total-counts">0</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">ROI Range</div>
+                <div class="stat-value" id="roi-range">N/A</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-label">ROI Percentage</div>
+                <div class="stat-value" id="roi-percentage">0%</div>
+            </div>
+        </div>
+
+        <div class="roi-controls">
+            <h2>ROI Controls</h2>
+            <div class="roi-input-group">
+                <label for="roi-start">Start Bin:</label>
+                <input type="number" id="roi-start" min="0" value="2000" />
+                
+                <label for="roi-end">End Bin:</label>
+                <input type="number" id="roi-end" min="0" value="8000" />
+                
+                <button id="set-roi">SET ROI</button>
+                <button id="clear-roi">CLEAR ROI</button>
+            </div>
+        </div>
+
+        <div class="info-box">
+            <h3>Testing Tips</h3>
+            <ul>
+                <li>The chart displays a simulated spectrum with random counts</li>
+                <li>The shaded blue region shows the currently selected ROI</li>
+                <li>Statistics update automatically when you change the ROI</li>
+                <li>Try different ROI ranges to see the impact on counts</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // Mock APP object with ROI functionality
+        var APP = {
+            bincount: 16384,
+            roi: {
+                enabled: false,
+                start: 0,
+                end: 16384
+            },
+            // Generate mock spectrum data
+            generateSpectrumData: function() {
+                var data = [];
+                for (var i = 0; i < this.bincount; i++) {
+                    // Create a Gaussian-like peak in the middle
+                    var peak = 100 * Math.exp(-Math.pow((i - 8000) / 2000, 2));
+                    var noise = Math.random() * 30;
+                    data.push(Math.max(0, peak + noise));
+                }
+                return data;
+            },
+            
+            spectrumData: [],
+            
+            chart: null,
+            
+            createChart: function() {
+                this.spectrumData = this.generateSpectrumData();
+                
+                this.chart = Highcharts.chart('chartContainer', {
+                    chart: {
+                        type: 'line',
+                        backgroundColor: '#fff'
+                    },
+                    title: {
+                        text: 'Energy Spectrum - Input 1'
+                    },
+                    subtitle: {
+                        text: 'ROI Feature Test'
+                    },
+                    xAxis: {
+                        title: {
+                            text: 'Energy (bins)'
+                        },
+                        min: 0,
+                        max: this.bincount
+                    },
+                    yAxis: {
+                        title: {
+                            text: 'Counts'
+                        }
+                    },
+                    legend: {
+                        enabled: true
+                    },
+                    plotOptions: {
+                        line: {
+                            dataLabels: {
+                                enabled: false
+                            },
+                            enableMouseTracking: true
+                        }
+                    },
+                    series: [{
+                        name: 'Spectrum',
+                        data: this.spectrumData,
+                        color: '#2196f3',
+                        lineWidth: 1
+                    }]
+                });
+                
+                this.updateROIInputs();
+            },
+            
+            normalizeROIBounds: function(start, end) {
+                start = Math.max(0, Math.min(start, this.bincount));
+                end = Math.max(0, Math.min(end, this.bincount));
+                if (start > end) {
+                    var temp = start;
+                    start = end;
+                    end = temp;
+                }
+                return { start: start, end: end };
+            },
+            
+            updateROIInputs: function() {
+                var bounds = this.normalizeROIBounds(this.roi.start, this.roi.end);
+                $('#roi-start').attr('max', this.bincount).val(bounds.start);
+                $('#roi-end').attr('max', this.bincount).val(bounds.end);
+            },
+            
+            updateROIPlotBand: function() {
+                if (!this.chart) return;
+                
+                var xAxis = this.chart.xAxis[0];
+                xAxis.removePlotBand('roi-selection-band');
+                
+                if (!this.roi.enabled) return;
+                
+                xAxis.addPlotBand({
+                    color: 'rgba(66, 133, 244, 0.2)',
+                    borderColor: '#4285f4',
+                    borderWidth: 2,
+                    id: 'roi-selection-band',
+                    from: this.roi.start,
+                    to: this.roi.end
+                });
+            },
+            
+            updateStats: function() {
+                var total = this.spectrumData.reduce((a, b) => a + b, 0);
+                var roiCounts = 0;
+                
+                if (this.roi.enabled) {
+                    for (var i = this.roi.start; i < this.roi.end && i < this.spectrumData.length; i++) {
+                        roiCounts += this.spectrumData[i];
+                    }
+                }
+                
+                var percentage = total > 0 ? ((roiCounts / total) * 100).toFixed(1) : 0;
+                
+                $('#roi-counts').text(Math.round(roiCounts));
+                $('#total-counts').text(Math.round(total));
+                $('#roi-range').text(this.roi.enabled ? this.roi.start + ' - ' + this.roi.end : 'N/A');
+                $('#roi-percentage').text(percentage + '%');
+            },
+            
+            setROI: function(start, end) {
+                var bounds = this.normalizeROIBounds(start, end);
+                this.roi.enabled = true;
+                this.roi.start = bounds.start;
+                this.roi.end = bounds.end;
+                this.updateROIInputs();
+                this.updateROIPlotBand();
+                this.updateStats();
+                console.log('ROI Set:', bounds);
+            },
+            
+            clearROI: function() {
+                this.roi.enabled = false;
+                this.roi.start = 0;
+                this.roi.end = this.bincount;
+                this.updateROIInputs();
+                this.updateROIPlotBand();
+                this.updateStats();
+                console.log('ROI Cleared');
+            }
+        };
+        
+        // Initialize when document is ready
+        $(document).ready(function() {
+            APP.createChart();
+            APP.updateStats();
+            
+            // Event handlers
+            $('#set-roi').click(function() {
+                var start = parseInt($('#roi-start').val());
+                var end = parseInt($('#roi-end').val());
+                APP.setROI(start, end);
+            });
+            
+            $('#clear-roi').click(function() {
+                APP.clearROI();
+            });
+            
+            // Allow Enter key to set ROI
+            $('#roi-start, #roi-end').keypress(function(e) {
+                if (e.which == 13) {
+                    $('#set-roi').click();
+                }
+            });
+        });
+    </script>
+</body>
+</html>

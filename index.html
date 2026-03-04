@@ -149,12 +149,27 @@
         <tr id="region-of-interest">
           <td>
             <span class="tooltip"
-                  title="The number of counts visible in the zoomed in region.">
+                  title="The number of counts in the selected ROI. If no ROI is set, this follows the visible zoomed region.">
                   Region of Interest
             </span>
           </td>
           <td class="value">0</td>
           <td></td>
+        </tr>
+        <tr id="roi-selectors">
+          <td>
+            ROI Range
+          </td>
+          <td colspan="2">
+            <label class="roi-input">
+              <input type="number" id="roi-start" value="0" min="0" />
+            </label>
+            <label class="roi-input">
+              <input type="number" id="roi-end" value="16384" min="0" />
+            </label>
+            <button id="set-roi">SET ROI</button>
+            <button id="clear-roi">CLEAR ROI</button>
+          </td>
         </tr>
       </tbody>
     </table>
