@@ -45,6 +45,11 @@
     APP.savedHistograms = [];
 
     APP.start_time = Date.now();
+    APP.roi = {
+        enabled: false,
+        start: 0,
+        end: 16384
+    };
 
     // Starts template application on server
     APP.startApp = function() {
@@ -383,6 +388,106 @@
         APP.sendCommand(8, channel, delay);
     }
 
+    APP.normalizeROIBounds = function(start, end) {
+        var max = APP.bincount;
+        var normalized_start = Math.floor(Number(start));
+        var normalized_end = Math.ceil(Number(end));
+
+        if (!isFinite(normalized_start)) {
+            normalized_start = 0;
+        }
+        if (!isFinite(normalized_end)) {
+            normalized_end = max;
+        }
+
+        normalized_start = Math.max(0, Math.min(max, normalized_start));
+        normalized_end = Math.max(0, Math.min(max, normalized_end));
+
+        if (normalized_end < normalized_start) {
+            var tmp = normalized_start;
+            normalized_start = normalized_end;
+            normalized_end = tmp;
+        }
+
+        if (normalized_end === normalized_start) {
+            if (normalized_end < max) {
+                normalized_end++;
+            } else if (normalized_start > 0) {
+                normalized_start--;
+            }
+        }
+
+        return {
+            start: normalized_start,
+            end: normalized_end
+        };
+    };
+
+    APP.updateROIInputs = function() {
+        var bounds = APP.normalizeROIBounds(APP.roi.start, APP.roi.end);
+        $('#roi-start').attr('max', APP.bincount).val(bounds.start);
+        $('#roi-end').attr('max', APP.bincount).val(bounds.end);
+    };
+
+    APP.updateROIPlotBand = function() {
+        if (!APP.chart || !APP.chart.xAxis || !APP.chart.xAxis.length) {
+            return;
+        }
+
+        var xAxis = APP.chart.xAxis[0];
+        xAxis.removePlotBand('roi-selection-band');
+
+        if (!APP.roi.enabled) {
+            return;
+        }
+
+        xAxis.addPlotBand({
+            id: 'roi-selection-band',
+            color: 'rgba(255, 255, 255, 0.2)',
+            zIndex: 4,
+            from: APP.roi.start,
+            to: APP.roi.end
+        });
+    };
+
+    APP.refreshInfoFromCurrentData = function() {
+        if (APP.channel >= 0) {
+            if (APP.latestSignals && APP.latestSignals.TIMER_CONFIG && APP.latestSignals.TIMER_STATUS && APP.latestSignals.HISTOGRAM) {
+                APP.updateInfo(
+                    APP.latestSignals.TIMER_STATUS.value[APP.channel],
+                    APP.latestSignals.TIMER_CONFIG.value[APP.channel],
+                    APP.latestSignals.HISTOGRAM.value
+                );
+            }
+        } else {
+            var val = parseInt($('#input select').val());
+            if (APP.savedHistograms[val - 4]) {
+                APP.updateInfo(
+                    APP.savedHistograms[val - 4].realtime,
+                    APP.savedHistograms[val - 4].realtime,
+                    APP.savedHistograms[val - 4].content
+                );
+            }
+        }
+    };
+
+    APP.setROI = function(start, end) {
+        var bounds = APP.normalizeROIBounds(start, end);
+        APP.roi.enabled = true;
+        APP.roi.start = bounds.start;
+        APP.roi.end = bounds.end;
+        APP.updateROIInputs();
+        APP.updateROIPlotBand();
+        APP.refreshInfoFromCurrentData();
+    };
+
+    APP.clearROI = function() {
+        APP.roi.enabled = false;
+        APP.updateROIInputs();
+        APP.updateROIPlotBand();
+        APP.refreshInfoFromCurrentData();
+    };
+
     APP.createChart = function(title) {
         var empty_data = [[0,0]]
         // for (var i=0; i<16385; i++) {
@@ -437,7 +542,16 @@
             chart: {
                 backgroundColor: 'transparent',
                 zoomType: 'xy',
-                type: 'column'
+                type: 'column',
+                events: {
+                    selection: function(event) {
+                        // Hold Shift while dragging on X axis to define ROI
+                        if (event && event.xAxis && event.xAxis.length && event.originalEvent && event.originalEvent.shiftKey) {
+                            APP.setROI(event.xAxis[0].min, event.xAxis[0].max);
+                            return false;
+                        }
+                    }
+                }
             },
             credits: {
                 text: 'Pavel Demin & Will Thompson',
@@ -518,6 +632,9 @@
                 },
             ]
         });
+
+        APP.updateROIPlotBand();
+        APP.updateROIInputs();
     };
 
     APP.updateChartData = function(values) {
@@ -617,16 +734,25 @@
 
 
         var region_of_interest = 0;
-        if (APP.chart) {
+        var start = 0;
+        var stop = APP.bincount;
+        if (APP.roi.enabled) {
+            start = APP.roi.start;
+            stop = APP.roi.end;
+        } else if (APP.chart) {
             var zoom_data = APP.chart.xAxis[0].getExtremes();
-            var start = Math.floor(zoom_data.min);
-            var stop  = Math.ceil(zoom_data.max);
+            start = Math.floor(zoom_data.min);
+            stop  = Math.ceil(zoom_data.max);
+        }
+        if (histogram && histogram.length) {
             if (APP.bincount === 1024) {
                 start *= 16;
                 stop *= 16;
             }
-            for (var i=start; i<stop; i++) {
-                region_of_interest += histogram[i];
+            start = Math.max(0, start);
+            stop = Math.min(histogram.length, stop);
+            for (var i = start; i < stop; i++) {
+                region_of_interest += histogram[i] || 0;
             }
         }
 
@@ -791,6 +917,7 @@
 $(document).ready(function() {
     // Start application
     APP.startApp();
+    APP.updateROIInputs();
 
     // Set up tooltips
     $('.tooltip').tooltipster({
@@ -847,6 +974,20 @@ $(document).ready(function() {
 
     $('#reset').click(function() {
         APP.resetHistogram(APP.channel);
+    });
+
+    $('#set-roi').click(function() {
+        APP.setROI($('#roi-start').val(), $('#roi-end').val());
+    });
+
+    $('#clear-roi').click(function() {
+        APP.clearROI();
+    });
+
+    $('#roi-start, #roi-end').on('change', function() {
+        var bounds = APP.normalizeROIBounds($('#roi-start').val(), $('#roi-end').val());
+        $('#roi-start').val(bounds.start);
+        $('#roi-end').val(bounds.end);
     });
 
     $('#export').click(function() {
@@ -977,8 +1118,12 @@ $(document).ready(function() {
     $('#bincount select').on('change', function() {
         var val = parseInt($('#bincount option:selected').val());
         APP.bincount = val;
+        var bounds = APP.normalizeROIBounds(APP.roi.start, APP.roi.end);
+        APP.roi.start = bounds.start;
+        APP.roi.end = bounds.end;
         APP.checkDecimationADCandBinCount();
         $('#input select').trigger('change');
+        APP.updateROIInputs();
     });
 
     $('#importFileInput').on('change', function(event){
@@ -1000,5 +1145,3 @@ $(document).ready(function() {
         APP.redrawChart();
     }));
 });
-
-

@@ -540,6 +540,34 @@ html, body {
   text-align: right;
 }
 
+#roi-selectors td {
+  vertical-align: middle;
+}
+
+#roi-selectors td:last-child {
+  text-align: left;
+  white-space: nowrap;
+}
+
+#roi-selectors .roi-input {
+  width: auto;
+  padding-left: 0;
+  margin-bottom: 0;
+  margin-right: 4px;
+}
+
+#roi-selectors input {
+  width: 78px;
+}
+
+#roi-selectors button {
+  width: auto;
+  margin-top: 0;
+  margin-right: 6px;
+  font-size: 0.9em;
+  padding: 2px 8px;
+}
+
 #warning {
   visibility: hidden;
   color: #b00b00;
